@@ -1,0 +1,21 @@
+id: d5_final
+title: Decision 5 - Dawn Verdict
+location: Greyhollow Square
+situation: Dawn breaks as Elena and Boris await your final move with what you know.
+participants:
+  - elena
+  - boris
+known_facts:
+  - The courier's fate now rests on your decision.
+default_decision_id: cover_up
+allowed_decisions:
+  - id: expose_truth
+    description: Bring the evidence forward and expose the conspiracy publicly.
+    ends_story: true
+    flag_effects:
+      truth_exposed: true
+  - id: cover_up
+    description: Keep silent and let Greyhollow bury the night's events.
+    ends_story: true
+    flag_effects:
+      truth_exposed: false

@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "director-core"
+version = "0.1.0"
+description = "Reusable controlled AI narrative engine wrapping LiteLLM+Instructor and PydanticAI."
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.7",
+    "litellm>=1.40",
+    "instructor>=1.4",
+    "pydantic-ai>=0.1",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.6",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "live: marks tests requiring real LLM provider API keys (deselect with '-m \"not live\"')",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

@@ -1,0 +1,14 @@
+story_id: sample_mystery_001
+title: Rain Over Greyhollow
+opening_scene_id: d1_trust
+initial_traits:
+  aggression: 0
+  empathy: 0
+  curiosity: 0
+initial_flags:
+  trusted_elena: false
+  examined_ledger: false
+  protected_evidence: false
+  truth_exposed: false
+initial_information:
+  - missing_courier
