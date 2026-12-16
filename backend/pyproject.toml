@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "game-backend"
+version = "0.1.0"
+description = "FastAPI narrative game backend wrapping director_core."
+requires-python = ">=3.12"
+dependencies = [
+    "director-core>=0.1.0",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

@@ -1,0 +1,22 @@
+id: d4_sacrifice
+title: Decision 4 - Cost of Proof
+location: Tavern Cellar
+situation: You must choose between saving the courier's sealed pouch or destroying it to protect Elena.
+participants:
+  - elena
+known_facts:
+  - The sealed pouch implicates someone inside the village.
+forbidden_revelations: []
+forbidden_keywords: []
+default_decision_id: burn_evidence
+allowed_decisions:
+  - id: protect_evidence
+    description: Keep the sealed pouch intact as proof.
+    next_scene_id: d5_final
+    flag_effects:
+      protected_evidence: true
+  - id: burn_evidence
+    description: Burn the pouch in the brazier to shield Elena from retaliation.
+    next_scene_id: d5_final
+    flag_effects:
+      protected_evidence: false

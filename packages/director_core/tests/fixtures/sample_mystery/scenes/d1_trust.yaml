@@ -1,0 +1,29 @@
+id: d1_trust
+title: Decision 1 - The Doorway
+location: Greyhollow Tavern Entrance
+situation: Elena blocks the lantern-lit doorway and warns you to leave before midnight.
+participants:
+  - elena
+known_facts:
+  - A courier vanished near Greyhollow last night.
+  - Elena heard horses near the mill after curfew.
+forbidden_revelations:
+  - The courier's satchel is hidden under the cellar floorboards.
+  - Lord Blackwood ordered the ambush.
+forbidden_keywords:
+  - cellar
+  - blackwood
+default_decision_id: distrust_elena
+allowed_decisions:
+  - id: trust_elena
+    description: Earn Elena's cooperation and step inside peacefully.
+    next_scene_id: d2_investigation
+    flag_effects:
+      trusted_elena: true
+    unlock_information:
+      - tavern_backroom_access
+  - id: distrust_elena
+    description: Push past or reject Elena's warning and investigate alone.
+    next_scene_id: d2_investigation
+    flag_effects:
+      trusted_elena: false

@@ -1,0 +1,21 @@
+endings:
+  truth_revealed:
+    title: The Dawn Reckoning
+    narration: With the sealed proof intact and Elena by your side, the conspiracy unravels by sunrise.
+    required_flags:
+      truth_exposed: true
+      protected_evidence: true
+    min_trust:
+      elena: 1
+    priority: 10
+  uneasy_alliance:
+    title: Silence Bought in Ash
+    narration: You shielded Elena and kept the peace, though Greyhollow's shadow lingers unbroken.
+    required_flags:
+      truth_exposed: false
+      trusted_elena: true
+    priority: 5
+  dead_end_coverup:
+    title: Rain Washes the Tracks
+    narration: Without proof or allies, you ride out of Greyhollow as the rain erases every trace.
+    priority: 0

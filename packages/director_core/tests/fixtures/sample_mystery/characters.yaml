@@ -1,0 +1,34 @@
+characters:
+  elena:
+    name: Elena
+    role: Tavern Keeper
+    bio: Keeps watch over Greyhollow's crossroads tavern and knows more than she admits.
+    temperament: guarded and patient
+    speech_style: measured, watchful, crisp
+    base_patience: 3
+    max_questions_per_turn: 2
+    deflection_style: >
+      Answers at most 2 pertinent questions when spoken to respectfully; brushes off
+      extra rapid-fire interrogation with a dry remark instead of acting like a quiz bot.
+    initial_mood: Suspicious
+    fallback_lines:
+      deflect: "Save the parlor games. Ask me something that actually matters."
+      force_choice: "I don't have all night—are you staying to help or walking back out?"
+      default: "Watch your tone, stranger. Tell me what you intend to do."
+  boris:
+    name: Boris
+    role: Dockhand Enforcer
+    bio: Short-tempered local muscle guarding the backroom crates.
+    temperament: nasty and short-fused
+    speech_style: abrasive, blunt, rough tavern slang when provoked
+    base_patience: 1
+    max_questions_per_turn: 1
+    deflection_style: >
+      If bombarded with multiple questions or challenged rudely, snaps back in foul,
+      hostile slang and refuses to answer anything useful.
+    initial_mood: Angry
+    fallback_lines:
+      deflect: "What do I look like, a bloody trivia clerk? Shut your trap and pick a side."
+      angry: "Keep yapping like that and you'll be kissing the floorboards."
+      force_choice: "Enough talk. Back off or step up."
+      default: "Speak plain or get out of my sight."
