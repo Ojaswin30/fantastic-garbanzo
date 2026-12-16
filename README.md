@@ -21,4 +21,8 @@ pytest packages/director_core/tests -m "not live" -v
 # Optional: copy .env.example to .env, add a key, and run live smoke tests
 Copy-Item .env.example .env
 pytest packages/director_core/tests/test_live_smoke.py -m live -v -s
+
+# Run the 3-persona benchmark or interactive CLI playtest
+python evals/benchmark_cli.py --mode benchmark
+python evals/benchmark_cli.py --mode interactive
 ```

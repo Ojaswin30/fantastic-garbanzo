@@ -191,11 +191,13 @@ class AgenticDriver:
         for endpoint in config.providers:
             try:
                 model, model_label = _resolve_openai_model(endpoint, config.env_file)
-                settings = ModelSettings(
-                    temperature=endpoint.temperature,
-                    max_tokens=endpoint.max_tokens,
-                    extra_headers=endpoint.extra_headers or None,
-                )
+                settings_kwargs: dict[str, Any] = {
+                    "temperature": endpoint.temperature,
+                    "max_tokens": endpoint.max_tokens,
+                }
+                if endpoint.extra_headers:
+                    settings_kwargs["extra_headers"] = endpoint.extra_headers
+                settings = ModelSettings(**settings_kwargs)
                 return await self._run_with_model(
                     model=model,
                     provider_name=endpoint.name,
