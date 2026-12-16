@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 from dataclasses import dataclass
 from time import perf_counter
@@ -15,6 +16,7 @@ from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.settings import ModelSettings
 
+from ..engine.context_slicer import sanitize_player_input
 from ..schemas import (
     DirectorConfig,
     GameState,
@@ -36,6 +38,15 @@ _KNOWN_BASE_URLS: dict[str, str] = {
     "ollama": "http://localhost:11434/v1",
 }
 
+_KNOWN_KEY_ENVS: dict[str, str | None] = {
+    "groq": "GROQ_API_KEY",
+    "nvidia_nim": "NVIDIA_NIM_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
+    "together_ai": "TOGETHER_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "ollama": None,
+}
+
 
 @dataclass
 class TurnContextDeps:
@@ -50,14 +61,25 @@ class TurnContextDeps:
 def _resolve_openai_model(
     endpoint: ProviderEndpoint, env_file: str | None = None
 ) -> tuple[OpenAIChatModel, str]:
-    """Build an OpenAIChatModel from a LiteLLM-style ProviderEndpoint."""
+    """Build an OpenAIChatModel while preventing credential/host mismatches."""
     model_name = endpoint.resolve_model(env_file)
     base_url = endpoint.resolve_api_base(env_file)
 
     if "/" in model_name:
         prefix, stripped = model_name.split("/", 1)
         if prefix in _KNOWN_BASE_URLS:
-            base_url = base_url or _KNOWN_BASE_URLS[prefix]
+            if base_url is None:
+                name_matches = endpoint.name == prefix or endpoint.name.startswith(f"{prefix}_")
+                expected_key_env = _KNOWN_KEY_ENVS.get(prefix)
+                key_matches = (
+                    expected_key_env is not None and endpoint.api_key_env == expected_key_env
+                )
+                if not (name_matches or key_matches):
+                    raise ValueError(
+                        f"Provider '{endpoint.name}' cannot infer host for mismatched model "
+                        f"prefix '{prefix}'. Set explicit api_base or matching provider/api_key_env."
+                    )
+                base_url = _KNOWN_BASE_URLS[prefix]
             model_name = stripped
 
     api_key = endpoint.resolve_api_key(env_file) or "no-key-required"
@@ -104,8 +126,10 @@ def _build_agent(instructions: str, retries: int) -> Agent[TurnContextDeps, RawA
     @agent.tool
     def get_scene_history_summary(ctx: RunContext[TurnContextDeps]) -> str:
         """Return compact summary of previous exchanges in the current scene."""
+        max_chars = ctx.deps.policy.max_input_chars
         entries = [
-            f"Player: {h.player_input} -> {[r.get('dialogue', '') for r in h.reactions]}"
+            f"<player_utterance>{sanitize_player_input(h.player_input, max_chars)}</player_utterance>"
+            f" -> {[r.get('dialogue', '') for r in h.reactions]}"
             for h in ctx.deps.state.recent_history
             if h.scene_id == ctx.deps.scene.id
         ]
@@ -145,7 +169,7 @@ class AgenticDriver:
             timeout=config.text_timeout_s,
         )
         latency_ms = round((perf_counter() - t0) * 1000.0, 2)
-        usage_info = result.usage
+        usage_info = result.usage() if inspect.ismethod(result.usage) else result.usage
 
         return DriverResponse(
             raw_output=result.output,

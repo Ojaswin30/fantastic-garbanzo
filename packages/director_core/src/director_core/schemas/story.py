@@ -33,7 +33,10 @@ class CharacterProfile(BaseModel):
         "Deflect extra or off-topic questions in character without acting like an AI assistant."
     )
     initial_mood: str = "Neutral"
-    allowed_expressions: list[str] = Field(default_factory=lambda: list(DEFAULT_EXPRESSIONS))
+    allowed_expressions: list[str] = Field(
+        default_factory=lambda: list(DEFAULT_EXPRESSIONS),
+        min_length=1,
+    )
     fallback_lines: dict[str, str] = Field(default_factory=dict)
 
 
@@ -47,6 +50,21 @@ class DeltaBounds(BaseModel):
     trust_min: int = -10
     trust_max: int = 10
     per_trait_bounds: dict[str, tuple[int, int]] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _validate_bounds_order(self) -> DeltaBounds:
+        if self.trait_min > self.trait_max:
+            raise ValueError(f"trait_min ({self.trait_min}) > trait_max ({self.trait_max})")
+        if self.likeability_min > self.likeability_max:
+            raise ValueError(
+                f"likeability_min ({self.likeability_min}) > likeability_max ({self.likeability_max})"
+            )
+        if self.trust_min > self.trust_max:
+            raise ValueError(f"trust_min ({self.trust_min}) > trust_max ({self.trust_max})")
+        for trait, (low, high) in self.per_trait_bounds.items():
+            if low > high:
+                raise ValueError(f"per_trait_bounds['{trait}'] has min ({low}) > max ({high})")
+        return self
 
 
 class DecisionOption(BaseModel):

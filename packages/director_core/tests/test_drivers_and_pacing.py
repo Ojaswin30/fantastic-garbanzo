@@ -23,6 +23,7 @@ from director_core import (
     StrictDriver,
     load_story,
 )
+from director_core.drivers.agentic_driver import _resolve_openai_model
 from director_core.drivers.base import DriverResponse
 from director_core.schemas import UsageMetadata
 
@@ -129,7 +130,9 @@ async def test_strict_driver_provider_fallback_order() -> None:
     state = engine.new_session()
 
     result, _ = await engine.run_turn(state, "Who else is in the tavern?")
-    assert seen_models == ["groq/llama-3.3-70b-versatile", "nvidia_nim/deepseek-v4.1-flash"]
+    assert len(seen_models) >= 2
+    assert seen_models[-1] == "nvidia_nim/deepseek-v4.1-flash"
+    assert all(m.startswith("groq/") for m in seen_models[:-1])
     assert result.usage.provider == "nvidia_nim"
     assert result.reactions[0].dialogue == "Step inside carefully."
 
@@ -215,19 +218,36 @@ async def test_guardrail_retry_and_fallback_on_repeated_spoiler_leak() -> None:
     res_a, _ = await engine_a.run_turn(engine_a.new_session(), "Where is the bag?")
     assert not res_a.used_fallback
     assert res_a.usage.retries_used == 1
+    assert res_a.usage.prompt_tokens == 200
+    assert res_a.usage.completion_tokens == 80
     assert res_a.reactions[0].dialogue == "I told you, there's nothing to see."
+    assert all("cellar" not in w.lower() for w in res_a.warnings)
     assert len(strict_retry.calls) == 2
 
-    # Case B: fails all retries -> falls back cleanly to CharacterProfile.fallback_lines
+    # Case B: fails all retries -> falls back cleanly, retries_used counts retries (not initial call)
     strict_fail = SequenceMockDriver("strict", [bad, bad])
     engine_b = DirectorEngine(
         story,
         config=DirectorConfig(default_guardrails=GuardrailPolicy(max_validation_retries=1)),
         strict_driver=strict_fail,
     )
-    res_b, _ = await engine_b.run_turn(engine_b.new_session(), "Where is the bag?")
+    res_b, state_b = await engine_b.run_turn(engine_b.new_session(), "Where is the bag?")
     assert res_b.used_fallback
+    assert res_b.usage.retries_used == 1
+    assert res_b.usage.prompt_tokens == 200
     assert "parlor games" in res_b.reactions[0].dialogue
+    assert all("cellar" not in w.lower() for w in res_b.warnings)
+    assert state_b.scene_deflection_counts.get("d1_trust", 0) == 0
+
+    # Case C: max_validation_retries=0 reports retries_used=0 on rejection
+    engine_c = DirectorEngine(
+        story,
+        config=DirectorConfig(default_guardrails=GuardrailPolicy(max_validation_retries=0)),
+        strict_driver=SequenceMockDriver("strict", [bad]),
+    )
+    res_c, _ = await engine_c.run_turn(engine_c.new_session(), "Where is the bag?")
+    assert res_c.used_fallback
+    assert res_c.usage.retries_used == 0
 
 
 @pytest.mark.asyncio
@@ -336,3 +356,36 @@ async def test_hooks_and_full_five_decision_playthrough() -> None:
     assert "commit:trust_elena" in events
     assert "commit:expose_truth" in events
     assert events[-1] == "after:ended"
+
+
+@pytest.mark.asyncio
+async def test_provider_outage_does_not_trigger_deflection_auto_fallback() -> None:
+    class FailingDriver:
+        async def generate_turn(self, **_: Any) -> DriverResponse:
+            raise RuntimeError("503 Provider Down")
+
+    story = load_story(FIXTURE_DIR)
+    policy = GuardrailPolicy(max_deflections=1, on_max_deflections="auto_fallback")
+    engine = DirectorEngine(
+        story,
+        config=DirectorConfig(default_guardrails=policy),
+        strict_driver=FailingDriver(),
+    )
+    res, next_state = await engine.run_turn(engine.new_session(), "I trust you, Elena.")
+    assert res.used_fallback
+    assert next_state.current_scene_id == "d1_trust"
+    assert next_state.scene_deflection_counts.get("d1_trust", 0) == 0
+    assert next_state.completed_decisions == []
+
+
+def test_agentic_driver_rejects_mismatched_provider_prefix_without_api_base(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GROQ_API_KEY", "fake_groq_key")
+    mismatched = ProviderEndpoint(
+        name="groq",
+        model="nvidia_nim/minimaxai/minimax-m3.1-flash",
+        api_key_env="GROQ_API_KEY",
+    )
+    with pytest.raises(ValueError, match="mismatched model prefix"):
+        _resolve_openai_model(mismatched)

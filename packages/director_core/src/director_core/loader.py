@@ -34,7 +34,19 @@ def _find_first_file(base_dir: Path, stem: str) -> Path | None:
 
 
 def validate_story_integrity(story: StoryDefinition) -> StoryDefinition:
-    """Validate internal cross-references across scenes, characters, and endings."""
+    """Validate internal cross-references and key/ID consistency across story objects."""
+    for key, char in story.characters.items():
+        if key != char.id:
+            raise ValueError(f"Character key '{key}' does not match embedded id '{char.id}'.")
+
+    for key, scene in story.scenes.items():
+        if key != scene.id:
+            raise ValueError(f"Scene key '{key}' does not match embedded id '{scene.id}'.")
+
+    for key, ending in story.endings.items():
+        if key != ending.id:
+            raise ValueError(f"Ending key '{key}' does not match embedded id '{ending.id}'.")
+
     if story.opening_scene_id not in story.scenes:
         raise ValueError(f"opening_scene_id '{story.opening_scene_id}' does not exist in scenes.")
 

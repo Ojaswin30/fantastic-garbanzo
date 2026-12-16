@@ -53,7 +53,7 @@ def resolve_ending(story: StoryDefinition, state: GameState) -> EndingSpec | Non
         if any(state.player_profile.get(k, 0) < req for k, req in ending.min_traits.items()):
             continue
         return ending
-    return ordered[-1] if ordered else None
+    return None
 
 
 def _apply_decision(
@@ -118,8 +118,11 @@ def apply_turn_to_state(
     ending_id: str | None = None
     turn_status: TurnStatus = "probe"
 
-    # Determine status & transitions
-    if raw.analysis.is_off_topic and not raw.should_commit_decision:
+    # Determine status & transitions (system/provider fallbacks never advance or penalize)
+    if used_fallback:
+        turn_status = "deflect"
+
+    elif raw.analysis.is_off_topic and not raw.should_commit_decision:
         count = next_state.scene_deflection_counts.get(scene.id, 0) + 1
         next_state.scene_deflection_counts[scene.id] = count
         turn_status = "deflect"
@@ -156,7 +159,7 @@ def apply_turn_to_state(
             turn_status = "force_choice"
             turn_warnings.append("Max probes reached for scene; prompt player to decide.")
 
-    if ending_id is not None:
+    if next_state.ended:
         turn_status = "ended"
 
     # Append compact turn history

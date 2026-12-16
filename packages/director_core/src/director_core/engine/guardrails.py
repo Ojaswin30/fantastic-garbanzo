@@ -22,6 +22,16 @@ def _clamp(value: int, low: int, high: int) -> int:
     return max(low, min(high, value))
 
 
+def _find_forbidden_keyword(text: str, forbidden_keywords: list[str]) -> str | None:
+    """Return the first forbidden keyword matched as a whole word, or None."""
+    text_lower = text.lower()
+    for kw in forbidden_keywords:
+        pattern = rf"\b{re.escape(kw.lower())}\b"
+        if re.search(pattern, text_lower):
+            return kw
+    return None
+
+
 @dataclass
 class ValidationResult:
     """Outcome of guardrail validation on a RawAITurnOutput."""
@@ -70,13 +80,11 @@ def validate_and_sanitize(
     # 2. Forbidden revelation keyword blocking
     if policy.block_forbidden_revelations and scene.forbidden_keywords:
         for reaction in sanitized.reactions:
-            text_lower = reaction.dialogue.lower()
-            for kw in scene.forbidden_keywords:
-                pattern = rf"\b{re.escape(kw.lower())}\b"
-                if re.search(pattern, text_lower):
-                    errors.append(
-                        f"Dialogue from '{reaction.speaker_id}' referenced forbidden keyword '{kw}'."
-                    )
+            matched_kw = _find_forbidden_keyword(reaction.dialogue, scene.forbidden_keywords)
+            if matched_kw is not None:
+                errors.append(
+                    f"Dialogue from '{reaction.speaker_id}' referenced forbidden keyword '{matched_kw}'."
+                )
 
     # 3. Decision category check on commit
     if (
@@ -123,8 +131,12 @@ def build_fallback_output(
     scene: SceneSpec,
     state: GameState,
     status_hint: str = "deflect",
+    policy: GuardrailPolicy | None = None,
 ) -> RawAITurnOutput:
-    """Construct a safe, in-character fallback output when AI calls or validation fail."""
+    """Construct a safe, disclosure-checked in-character fallback output."""
+    enforce_keywords = (
+        policy.block_forbidden_revelations if policy is not None else True
+    ) and bool(scene.forbidden_keywords)
     reactions: list[NPCReaction] = []
     for char_id in scene.participants:
         char = story.characters.get(char_id)
@@ -132,12 +144,21 @@ def build_fallback_output(
             continue
         rel = state.relationships.get(char_id)
         mood = rel.current_mood if rel else char.initial_mood
-        line = (
-            char.fallback_lines.get(status_hint)
-            or char.fallback_lines.get(mood.lower())
-            or char.fallback_lines.get("default")
-            or f"{char.name} eyes you silently, waiting for a straight answer."
-        )
+        candidates = [
+            char.fallback_lines.get(status_hint),
+            char.fallback_lines.get(mood.lower()),
+            char.fallback_lines.get("default"),
+            f"{char.name} eyes you silently, waiting for a straight answer.",
+            "...",
+        ]
+        line = "..."
+        for candidate in candidates:
+            if not candidate:
+                continue
+            if enforce_keywords and _find_forbidden_keyword(candidate, scene.forbidden_keywords):
+                continue
+            line = candidate
+            break
         expr = mood if mood in char.allowed_expressions else char.allowed_expressions[0]
         reactions.append(NPCReaction(speaker_id=char.id, dialogue=line, expression=expr))
 
@@ -150,7 +171,7 @@ def build_fallback_output(
             cooperation="low",
             questions_detected=0,
             decision_category="probe",
-            is_off_topic=(status_hint == "deflect"),
+            is_off_topic=False,
         ),
         reactions=reactions,
         should_commit_decision=False,

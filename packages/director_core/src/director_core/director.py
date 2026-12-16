@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from time import perf_counter
+
+logger = logging.getLogger(__name__)
 
 from .assets import AssetProvider, StaticAssetProvider
 from .drivers.agentic_driver import AgenticDriver
@@ -114,8 +117,11 @@ class DirectorEngine:
         pending_errors: list[str] | None = None
         accepted_raw: RawAITurnOutput | None = None
         accumulated_warnings: list[str] = []
-        last_usage = UsageMetadata(driver=driver_kind, provider="fallback", model="none")
-        retries_used = 0
+        total_prompt_tokens = 0
+        total_completion_tokens = 0
+        final_provider = "fallback"
+        final_model = "none"
+        calls_made = 0
         t0 = perf_counter()
 
         for attempt in range(policy.max_validation_retries + 1):
@@ -139,10 +145,16 @@ class DirectorEngine:
                     messages=messages,
                 )
             except Exception as exc:  # noqa: BLE001 - graceful fallback on provider outage
-                accumulated_warnings.append(f"Driver '{driver_kind}' failed: {exc}")
+                logger.warning("Driver '%s' failed on scene '%s': %s", driver_kind, scene.id, exc)
+                accumulated_warnings.append("AI provider unavailable; used in-character fallback.")
                 break
 
-            last_usage = response.usage.model_copy()
+            calls_made += 1
+            total_prompt_tokens += response.usage.prompt_tokens
+            total_completion_tokens += response.usage.completion_tokens
+            final_provider = response.usage.provider
+            final_model = response.usage.model
+
             custom_errors: list[str] = []
             if self.hooks.custom_validator is not None:
                 custom_errors = await maybe_await(
@@ -162,19 +174,32 @@ class DirectorEngine:
                 break
 
             pending_errors = validation.errors
-            retries_used = attempt + 1
-            accumulated_warnings.extend(validation.errors)
+            logger.warning(
+                "Guardrail validation failed (attempt %d/%d) in scene '%s': %s",
+                attempt + 1,
+                policy.max_validation_retries + 1,
+                scene.id,
+                "; ".join(validation.errors),
+            )
+            if "Blocked response that violated scene disclosure policy." not in accumulated_warnings:
+                accumulated_warnings.append("Blocked response that violated scene disclosure policy.")
 
         used_fallback = False
         if accepted_raw is None:
             used_fallback = True
             accepted_raw = build_fallback_output(
-                self.story, scene, state, status_hint="deflect"
+                self.story, scene, state, status_hint="deflect", policy=policy
             )
 
-        last_usage.retries_used = retries_used
-        if last_usage.latency_ms <= 0.0:
-            last_usage.latency_ms = round((perf_counter() - t0) * 1000.0, 2)
+        turn_usage = UsageMetadata(
+            driver=driver_kind,
+            provider=final_provider if not used_fallback else "fallback",
+            model=final_model if not used_fallback else "none",
+            prompt_tokens=total_prompt_tokens,
+            completion_tokens=total_completion_tokens,
+            latency_ms=round((perf_counter() - t0) * 1000.0, 2),
+            retries_used=max(0, calls_made - 1),
+        )
 
         result, next_state, committed_decision = apply_turn_to_state(
             story=self.story,
@@ -183,7 +208,7 @@ class DirectorEngine:
             policy=policy,
             raw=accepted_raw,
             player_input=effective_input,
-            usage=last_usage,
+            usage=turn_usage,
             used_fallback=used_fallback,
             warnings=accumulated_warnings,
             history_window=self.config.history_window,

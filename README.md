@@ -2,9 +2,10 @@
 
 Controlled AI-assisted branching narrative game workspace.
 
-## Packages
+## Packages & Services
 
 - [`packages/director_core`](packages/director_core): Reusable narrative-director Python wrapper library built on `LiteLLM + Instructor` (`StrictDriver`) and `PydanticAI` (`AgenticDriver`).
+- [`backend`](backend): FastAPI server exposing `/sessions`, `/turn`, `/clues`, `/save`, and `/load` for Godot 4 / web clients.
 
 ## `director_core` Quickstart
 
@@ -15,8 +16,11 @@ Controlled AI-assisted branching narrative game workspace.
 # Install director_core in editable mode with dev tools
 pip install -e "packages/director_core[dev]"
 
-# Run offline tests
-pytest packages/director_core/tests -m "not live" -v
+# Run all offline tests (director_core + FastAPI backend)
+pytest packages/director_core/tests backend/tests -m "not live" -v
+
+# Start local FastAPI backend for Godot / web clients
+uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
 
 # Optional: copy .env.example to .env, add a key, and run live smoke tests
 Copy-Item .env.example .env
