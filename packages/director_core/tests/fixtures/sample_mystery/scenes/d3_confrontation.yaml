@@ -1,0 +1,24 @@
+id: d3_confrontation
+title: Decision 3 - Confronting Boris
+location: Cellar Stairs
+situation: Boris blocks the stairs while Elena watches closely to see how you handle him.
+participants:
+  - boris
+  - elena
+driver: agentic
+known_facts:
+  - Boris was seen carrying heavy crates before dawn.
+forbidden_revelations:
+  - The mayor is paying Boris to burn the courier's bag.
+forbidden_keywords:
+  - mayor
+default_decision_id: appease_boris
+allowed_decisions:
+  - id: press_boris
+    description: Stand your ground and confront Boris directly.
+    next_scene_id: d4_sacrifice
+    unlock_information:
+      - cellar_crates
+  - id: appease_boris
+    description: De-escalate and convince Boris you mean no trouble.
+    next_scene_id: d4_sacrifice

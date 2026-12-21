@@ -1,0 +1,26 @@
+id: d2_investigation
+title: Decision 2 - The Torn Ledger
+location: Tavern Backroom
+situation: You spot ink-stained pages torn from a delivery manifest on the side table.
+participants:
+  - elena
+known_facts:
+  - Someone tore two pages out of tonight's manifest.
+forbidden_revelations:
+  - Lord Blackwood signed the order.
+forbidden_keywords:
+  - blackwood
+default_decision_id: ignore_clues
+allowed_decisions:
+  - id: examine_ledger
+    description: Inspect the torn ledger carefully and question Elena about it.
+    next_scene_id: d3_confrontation
+    flag_effects:
+      examined_ledger: true
+    unlock_information:
+      - torn_manifest
+  - id: ignore_clues
+    description: Leave the ledger untouched to avoid alerting anyone.
+    next_scene_id: d3_confrontation
+    flag_effects:
+      examined_ledger: false
