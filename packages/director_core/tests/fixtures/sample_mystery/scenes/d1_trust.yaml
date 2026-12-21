@@ -7,6 +7,8 @@ participants:
 known_facts:
   - A courier vanished near Greyhollow last night.
   - Elena heard horses near the mill after curfew.
+discoverable_clues:
+  - muddy_bootprint
 forbidden_revelations:
   - The courier's satchel is hidden under the cellar floorboards.
   - Lord Blackwood ordered the ambush.

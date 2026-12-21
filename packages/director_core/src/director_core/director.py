@@ -193,8 +193,8 @@ class DirectorEngine:
 
         turn_usage = UsageMetadata(
             driver=driver_kind,
-            provider=final_provider if not used_fallback else "fallback",
-            model=final_model if not used_fallback else "none",
+            provider=final_provider,
+            model=final_model,
             prompt_tokens=total_prompt_tokens,
             completion_tokens=total_completion_tokens,
             latency_ms=round((perf_counter() - t0) * 1000.0, 2),

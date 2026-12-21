@@ -239,7 +239,7 @@ async def test_guardrail_retry_and_fallback_on_repeated_spoiler_leak() -> None:
     assert all("cellar" not in w.lower() for w in res_b.warnings)
     assert state_b.scene_deflection_counts.get("d1_trust", 0) == 0
 
-    # Case C: max_validation_retries=0 reports retries_used=0 on rejection
+    # Case C: max_validation_retries=0 reports retries_used=0 and preserves provider/model attribution
     engine_c = DirectorEngine(
         story,
         config=DirectorConfig(default_guardrails=GuardrailPolicy(max_validation_retries=0)),
@@ -248,6 +248,8 @@ async def test_guardrail_retry_and_fallback_on_repeated_spoiler_leak() -> None:
     res_c, _ = await engine_c.run_turn(engine_c.new_session(), "Where is the bag?")
     assert res_c.used_fallback
     assert res_c.usage.retries_used == 0
+    assert res_c.usage.provider == "mock"
+    assert res_c.usage.model == "mock-model"
 
 
 @pytest.mark.asyncio
@@ -382,6 +384,7 @@ def test_agentic_driver_rejects_mismatched_provider_prefix_without_api_base(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("GROQ_API_KEY", "fake_groq_key")
+    monkeypatch.setenv("MISTRAL_API_KEY", "fake_mistral_key")
     mismatched = ProviderEndpoint(
         name="groq",
         model="nvidia_nim/minimaxai/minimax-m3.1-flash",
@@ -389,3 +392,21 @@ def test_agentic_driver_rejects_mismatched_provider_prefix_without_api_base(
     )
     with pytest.raises(ValueError, match="mismatched model prefix"):
         _resolve_openai_model(mismatched)
+
+    # Even when endpoint.name matches model prefix, a mismatched api_key_env must be rejected
+    name_spoofed = ProviderEndpoint(
+        name="groq",
+        model="groq/llama-3.3-70b-versatile",
+        api_key_env="MISTRAL_API_KEY",
+    )
+    with pytest.raises(ValueError, match="mismatched model prefix"):
+        _resolve_openai_model(name_spoofed)
+
+    # Keyed ollama without explicit api_base must also be rejected
+    ollama_with_key = ProviderEndpoint(
+        name="ollama",
+        model="ollama/llama3",
+        api_key_env="GROQ_API_KEY",
+    )
+    with pytest.raises(ValueError, match="mismatched model prefix"):
+        _resolve_openai_model(ollama_with_key)

@@ -64,7 +64,7 @@ class TurnRequest(BaseModel):
 class UnlockClueRequest(BaseModel):
     """Clue ID discovered via 2.5D room interaction."""
 
-    clue_id: str = Field(min_length=1, max_length=120)
+    clue_id: str = Field(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class TurnAPIResponse(BaseModel):
@@ -89,6 +89,7 @@ class SaveSlotSummary(BaseModel):
 
     slot_name: str
     story_id: str
+    player_id: str | None = None
     current_scene_id: str
     ended: bool
     saved_at: str

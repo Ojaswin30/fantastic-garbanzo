@@ -71,10 +71,14 @@ def _resolve_openai_model(
             if base_url is None:
                 name_matches = endpoint.name == prefix or endpoint.name.startswith(f"{prefix}_")
                 expected_key_env = _KNOWN_KEY_ENVS.get(prefix)
-                key_matches = (
-                    expected_key_env is not None and endpoint.api_key_env == expected_key_env
-                )
-                if not (name_matches or key_matches):
+                if endpoint.api_key_env is not None:
+                    allowed = (
+                        expected_key_env is not None
+                        and endpoint.api_key_env == expected_key_env
+                    )
+                else:
+                    allowed = name_matches
+                if not allowed:
                     raise ValueError(
                         f"Provider '{endpoint.name}' cannot infer host for mismatched model "
                         f"prefix '{prefix}'. Set explicit api_base or matching provider/api_key_env."

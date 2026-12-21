@@ -155,3 +155,29 @@ def test_fallback_checks_scene_forbidden_keywords() -> None:
     )
     assert "cellar" not in fallback.reactions[0].dialogue.lower()
     assert "Watch your tone" in fallback.reactions[0].dialogue
+
+
+def test_guardrails_block_forbidden_keywords_in_analysis_and_mood() -> None:
+    story = load_story(FIXTURE_DIR)
+    scene = story.scenes["d1_trust"]  # forbids 'cellar', 'blackwood'
+    raw = RawAITurnOutput(
+        analysis=InputAnalysis(
+            intent="asking about cellar",
+            tone="suspicious of blackwood",
+            emotion="guarded",
+            decision_category="probe",
+        ),
+        reactions=[
+            NPCReaction(
+                speaker_id="elena",
+                dialogue="Keep your voice down.",
+                expression="Suspicious",
+                mood_shift="fearful of blackwood",
+            )
+        ],
+    )
+    res = validate_and_sanitize(raw, story, scene, GuardrailPolicy.strict())
+    assert not res.valid
+    assert any("intent" in e and "cellar" in e for e in res.errors)
+    assert any("tone" in e and "blackwood" in e for e in res.errors)
+    assert any("Mood shift" in e and "blackwood" in e for e in res.errors)

@@ -77,13 +77,41 @@ def validate_and_sanitize(
             else:
                 reaction.expression = normalized
 
-    # 2. Forbidden revelation keyword blocking
+    # 2. Forbidden revelation keyword blocking across dialogue and published metadata
     if policy.block_forbidden_revelations and scene.forbidden_keywords:
         for reaction in sanitized.reactions:
             matched_kw = _find_forbidden_keyword(reaction.dialogue, scene.forbidden_keywords)
             if matched_kw is not None:
                 errors.append(
                     f"Dialogue from '{reaction.speaker_id}' referenced forbidden keyword '{matched_kw}'."
+                )
+            matched_expr_kw = _find_forbidden_keyword(
+                reaction.expression, scene.forbidden_keywords
+            )
+            if matched_expr_kw is not None:
+                errors.append(
+                    f"Expression from '{reaction.speaker_id}' referenced forbidden keyword '{matched_expr_kw}'."
+                )
+            if reaction.mood_shift is not None:
+                matched_mood_kw = _find_forbidden_keyword(
+                    reaction.mood_shift, scene.forbidden_keywords
+                )
+                if matched_mood_kw is not None:
+                    errors.append(
+                        f"Mood shift from '{reaction.speaker_id}' referenced forbidden keyword '{matched_mood_kw}'."
+                    )
+
+        analysis_fields = (
+            ("intent", sanitized.analysis.intent),
+            ("tone", sanitized.analysis.tone),
+            ("emotion", sanitized.analysis.emotion),
+            ("decision_category", sanitized.analysis.decision_category),
+        )
+        for field_name, field_value in analysis_fields:
+            matched_kw = _find_forbidden_keyword(field_value, scene.forbidden_keywords)
+            if matched_kw is not None:
+                errors.append(
+                    f"Analysis field '{field_name}' referenced forbidden keyword '{matched_kw}'."
                 )
 
     # 3. Decision category check on commit

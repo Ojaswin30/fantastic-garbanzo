@@ -87,6 +87,7 @@ class SceneSpec(BaseModel):
     location: str = ""
     participants: list[str] = Field(min_length=1)
     known_facts: list[str] = Field(default_factory=list)
+    discoverable_clues: list[str] = Field(default_factory=list)
     forbidden_revelations: list[str] = Field(default_factory=list)
     forbidden_keywords: list[str] = Field(default_factory=list)
     allowed_decisions: list[DecisionOption] = Field(default_factory=list)

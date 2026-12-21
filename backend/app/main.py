@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import hmac
 from uuid import uuid4
 
 from director_core import (
@@ -11,7 +13,7 @@ from director_core import (
     GameState,
     load_story,
 )
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import BackendSettings
@@ -65,12 +67,47 @@ def create_app(
         agentic_driver=agentic_driver,
     )
     store = JsonSessionStore(cfg_settings.data_dir)
+    session_locks: dict[str, asyncio.Lock] = {}
+
+    def _get_session_lock(session_id: str) -> asyncio.Lock:
+        return session_locks.setdefault(session_id, asyncio.Lock())
+
+    def _ensure_story_match(state: GameState, source: str) -> None:
+        if state.story_id != story.story_id:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"{source} belongs to story '{state.story_id}', "
+                    f"which is incompatible with active story '{story.story_id}'."
+                ),
+            )
+        if not state.ended and state.current_scene_id not in story.scenes:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"{source} references unknown scene '{state.current_scene_id}' "
+                    f"for active story '{story.story_id}'."
+                ),
+            )
+
+    def _require_api_key(
+        x_api_key: str | None = Header(default=None),
+        authorization: str | None = Header(default=None),
+    ) -> None:
+        expected = cfg_settings.api_key
+        if not expected:
+            return
+        candidate = x_api_key
+        if candidate is None and authorization and authorization.lower().startswith("bearer "):
+            candidate = authorization[7:].strip()
+        if not candidate or not hmac.compare_digest(candidate, expected):
+            raise HTTPException(status_code=401, detail="Invalid or missing API key.")
 
     app = FastAPI(title="Controlled AI Narrative Game Backend", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cfg_settings.cors_origins,
-        allow_credentials=True,
+        allow_credentials="*" not in cfg_settings.cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -89,6 +126,8 @@ def create_app(
             asset_keys=asset_keys,
         )
 
+    auth_deps = [Depends(_require_api_key)]
+
     @app.get("/health", response_model=HealthResponse)
     async def health() -> HealthResponse:
         return HealthResponse(
@@ -98,7 +137,7 @@ def create_app(
             providers=[p.name for p in engine.config.providers],
         )
 
-    @app.post("/sessions", response_model=SessionView)
+    @app.post("/sessions", response_model=SessionView, dependencies=auth_deps)
     async def create_session(req: SessionCreateRequest | None = None) -> SessionView:
         session_id = uuid4().hex[:12]
         state = engine.new_session()
@@ -106,37 +145,60 @@ def create_app(
         store.save_session(session_id, state, player_id=player_id)
         return await _build_session_view(session_id, state)
 
-    @app.get("/sessions/{session_id}", response_model=SessionView)
+    @app.get("/sessions/{session_id}", response_model=SessionView, dependencies=auth_deps)
     async def get_session(session_id: str) -> SessionView:
-        record = store.load_session(session_id)
-        if record is None:
-            raise HTTPException(status_code=404, detail="Session not found")
-        return await _build_session_view(session_id, record.state)
+        async with _get_session_lock(session_id):
+            record = store.load_session(session_id)
+            if record is None:
+                raise HTTPException(status_code=404, detail="Session not found")
+            _ensure_story_match(record.state, "Session")
+            state = record.state
+        return await _build_session_view(session_id, state)
 
-    @app.post("/sessions/{session_id}/clues", response_model=SessionView)
+    @app.post("/sessions/{session_id}/clues", response_model=SessionView, dependencies=auth_deps)
     async def unlock_clue(session_id: str, req: UnlockClueRequest) -> SessionView:
-        record = store.load_session(session_id)
-        if record is None:
-            raise HTTPException(status_code=404, detail="Session not found")
-        next_state = record.state.model_copy(deep=True)
-        if req.clue_id not in next_state.unlocked_information:
-            next_state.unlocked_information.append(req.clue_id)
-            store.save_session(session_id, next_state, player_id=record.player_id)
+        async with _get_session_lock(session_id):
+            record = store.load_session(session_id)
+            if record is None:
+                raise HTTPException(status_code=404, detail="Session not found")
+            _ensure_story_match(record.state, "Session")
+            if record.state.ended:
+                raise HTTPException(
+                    status_code=409, detail="Cannot unlock clues after the story has ended."
+                )
+            scene = story.scenes[record.state.current_scene_id]
+            if req.clue_id not in scene.discoverable_clues:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Clue '{req.clue_id}' is not discoverable in scene '{scene.id}'.",
+                )
+            next_state = record.state.model_copy(deep=True)
+            if req.clue_id not in next_state.unlocked_information:
+                next_state.unlocked_information.append(req.clue_id)
+                store.save_session(session_id, next_state, player_id=record.player_id)
         return await _build_session_view(session_id, next_state)
 
-    @app.post("/sessions/{session_id}/turn", response_model=TurnAPIResponse)
+    @app.post("/sessions/{session_id}/turn", response_model=TurnAPIResponse, dependencies=auth_deps)
     async def run_turn(session_id: str, req: TurnRequest) -> TurnAPIResponse:
-        record = store.load_session(session_id)
-        if record is None:
-            raise HTTPException(status_code=404, detail="Session not found")
+        if req.driver is not None and not cfg_settings.allow_client_driver_override:
+            raise HTTPException(
+                status_code=403,
+                detail="Client driver overrides are disabled by server configuration.",
+            )
 
-        result, next_state = await engine.run_turn(
-            record.state,
-            req.player_input,
-            driver=req.driver,
-        )
-        store.save_session(session_id, next_state, player_id=record.player_id)
-        store.log_usage(session_id, record.player_id, result.usage)
+        async with _get_session_lock(session_id):
+            record = store.load_session(session_id)
+            if record is None:
+                raise HTTPException(status_code=404, detail="Session not found")
+            _ensure_story_match(record.state, "Session")
+
+            result, next_state = await engine.run_turn(
+                record.state,
+                req.player_input,
+                driver=req.driver,
+            )
+            store.save_session(session_id, next_state, player_id=record.player_id)
+            store.log_usage(session_id, record.player_id, result.usage)
 
         expr_map = {r.speaker_id: r.expression for r in result.reactions}
         scene = (
@@ -159,24 +221,40 @@ def create_app(
             asset_keys=asset_keys,
         )
 
-    @app.post("/sessions/{session_id}/save", response_model=SaveSlotSummary)
+    @app.post("/sessions/{session_id}/save", response_model=SaveSlotSummary, dependencies=auth_deps)
     async def save_slot(session_id: str, req: SaveRequest) -> SaveSlotSummary:
-        record = store.load_session(session_id)
-        if record is None:
-            raise HTTPException(status_code=404, detail="Session not found")
-        return store.write_save_slot(req.slot_name, record.state)
+        async with _get_session_lock(session_id):
+            record = store.load_session(session_id)
+            if record is None:
+                raise HTTPException(status_code=404, detail="Session not found")
+            _ensure_story_match(record.state, "Session")
+            existing = store.read_save_slot(req.slot_name)
+            if existing is not None and existing.player_id != record.player_id:
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Save slot '{req.slot_name}' belongs to another player.",
+                )
+            return store.write_save_slot(
+                req.slot_name, record.state, player_id=record.player_id
+            )
 
-    @app.get("/saves", response_model=list[SaveSlotSummary])
-    async def list_saves() -> list[SaveSlotSummary]:
-        return store.list_save_slots()
+    @app.get("/saves", response_model=list[SaveSlotSummary], dependencies=auth_deps)
+    async def list_saves(player_id: str | None = None) -> list[SaveSlotSummary]:
+        return store.list_save_slots(player_id=player_id)
 
-    @app.post("/sessions/load/{slot_name}", response_model=SessionView)
-    async def load_slot(slot_name: str) -> SessionView:
+    @app.post("/sessions/load/{slot_name}", response_model=SessionView, dependencies=auth_deps)
+    async def load_slot(slot_name: str, player_id: str | None = None) -> SessionView:
         slot = store.read_save_slot(slot_name)
         if slot is None:
             raise HTTPException(status_code=404, detail="Save slot not found")
+        if player_id is not None and slot.player_id is not None and slot.player_id != player_id:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Save slot '{slot_name}' belongs to another player.",
+            )
+        _ensure_story_match(slot.state, "Save slot")
         session_id = uuid4().hex[:12]
-        store.save_session(session_id, slot.state)
+        store.save_session(session_id, slot.state, player_id=slot.player_id)
         return await _build_session_view(session_id, slot.state)
 
     return app
